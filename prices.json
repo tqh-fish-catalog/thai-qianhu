@@ -1,6 +1,7 @@
 {
   "defaults": {
-    "BLACK DIAMOND-HYBRID_MALE(BM) & FEMALE (BF)": { "price": 230.00, "pack": 4 }
+    "BLACK DIAMOND-HYBRID_MALE(BM) & FEMALE (BF)": { "price": 230.00, "pack": "4/box" },
+    "GAC VT KING)": { "price": 12.00, "pack": "360/box" }
   },
   "fish": {}
 }
