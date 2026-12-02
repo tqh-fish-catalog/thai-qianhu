@@ -8,10 +8,10 @@
 <!-- Open Graph (WhatsApp, LINE, Facebook) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Thai Qian Hu">
-<meta property="og:url" content="https://tqh-fish-catalog.github.io/thai-qianhu-GAC/">
+<meta property="og:url" content="https://tqh-fish-catalog.github.io/thai-qianhu/">
 <meta property="og:title" content="Thai Qian Hu · Ornamental Fish Export Catalog">
 <meta property="og:description" content="Hand-selected ornamental fish from Thailand. Browse available stock, photos, and build your order list.">
-<meta property="og:image" content="https://tqh-fish-catalog.github.io/thai-qianhu-GAC/og-image-2.png">
+<meta property="og:image" content="https://tqh-fish-catalog.github.io/thai-qianhu/og-image-2.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Thai Qian Hu · Ornamental Fish Export Catalog">
 <meta name="twitter:description" content="Hand-selected ornamental fish from Thailand. Browse available stock, photos, and build your order list.">
-<meta name="twitter:image" content="https://tqh-fish-catalog.github.io/thai-qianhu-GAC/og-image-2.png">
+<meta name="twitter:image" content="https://tqh-fish-catalog.github.io/thai-qianhu/og-image-2.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Fraunces:wght@500;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -117,6 +117,7 @@ header{position:relative}
 .pr b{color:var(--ink);font-weight:600}
 #tpl{position:fixed;left:8px;bottom:8px;z-index:12;font:600 12px Inter,sans-serif;padding:8px 12px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body>
 <header>
@@ -347,10 +348,23 @@ $("#mclr").onclick=clearAll;
 $("#ml").addEventListener("click",e=>{if(e.target.id==="ml")e.target.close()});
 
 /* ================= DEALER MODE (ซ่อน/แสดงราคา) =================
-   ค่าเริ่มต้น: ไม่แสดงราคาและ Pack และไม่โหลด prices.json
-   ใส่รหัสตัวแทนถูกต้อง -> โหลด prices.json แล้วแสดง Price / Pack บนการ์ด
-   เพิ่ม/ลดรหัสได้ที่นี่ (ไม่สนตัวพิมพ์เล็ก-ใหญ่)                           */
-const PARTNER_CODES=["GAC01","WCB01"];
+   ราคาและรหัสตัวแทน "ไม่อยู่ในไฟล์นี้" และไม่มีไฟล์ prices.json อีกแล้ว
+   อยู่ในฐานข้อมูล Supabase เท่านั้น เว็บส่งรหัสที่กรอกไปให้ฐานข้อมูลตรวจ
+   ถ้ารหัสถูก ฐานข้อมูลจึงส่งราคากลับมา (ไม่สนตัวพิมพ์เล็ก-ใหญ่)
+   เพิ่ม/ลดรหัสและแก้ราคา: ที่ Supabase > Table Editor (ไม่ต้องแก้ไฟล์นี้)    */
+const SUPABASE_URL="https://csgxbsgkonsyxeuvepke.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_vZwldQh6Bj2SRcQWGseUuQ_SYO_LxGe";
+const FALLBACK_CATALOG_KEY="local-test";
+/* catalog_key: ?client=xxx  >  ส่วนท้าย URL (เช่น /thai-qianhu-WCB/ -> thai-qianhu-wcb)  >  local-test */
+function catalogKey(){
+  const q=new URLSearchParams(location.search).get("client");
+  if(q&&q.trim())return q.trim().toLowerCase();
+  if(location.hostname.endsWith(".github.io")){
+    const seg=location.pathname.split("/").filter(Boolean)[0];
+    if(seg&&!/\.html?$/i.test(seg)){try{return decodeURIComponent(seg).toLowerCase()}catch(e){return seg.toLowerCase()}}}
+  return FALLBACK_CATALOG_KEY}
+const CK=catalogKey();
+let sb=null;try{if(window.supabase)sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}})}catch(e){}
 let DEALER=null,PRICES=null,PF=new Map(),PD=new Map();
 function loadPriceMaps(j){
   PRICES=j;PF=new Map();PD=new Map();
@@ -365,9 +379,12 @@ function priceRow(l,it){const e=priceFor(l,it),d=document.createElement("div");d
 function paintPBtn(){const b=$("#pbtn");if(DEALER){b.classList.add("on");b.textContent=`Dealer: ${DEALER} (Hide Price)`}else{b.classList.remove("on");b.textContent="🔑 Partner Price"}}
 async function unlock(codeIn,silent){
   const c=String(codeIn||"").trim().toUpperCase();
-  if(!PARTNER_CODES.map(x=>x.toUpperCase()).includes(c)){if(!silent)$("#perr").textContent="Invalid partner code.";return false}
-  try{const r=await fetch("prices.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;loadPriceMaps(await r.json())}
-  catch(e){if(!silent)$("#perr").textContent="Could not load prices.json.";return false}
+  if(!c){if(!silent)$("#perr").textContent="Please enter your partner code.";return false}
+  if(!sb){if(!silent)$("#perr").textContent="Service unavailable. Please try again later.";return false}
+  const {data,error}=await sb.rpc("get_partner_prices",{p_catalog:CK,p_code:c});
+  if(error){if(!silent)$("#perr").textContent=/too_many_attempts/.test(error.message)?"Too many attempts. Please try again in 10 minutes.":"Could not check the code. Please try again.";return false}
+  if(!data){if(!silent)$("#perr").textContent="Invalid partner code.";return false}
+  loadPriceMaps(data);
   DEALER=c;try{sessionStorage.setItem("dealer",c)}catch(e){}
   paintPBtn();render();return true}
 function lockPrices(){DEALER=null;PRICES=null;PF=new Map();PD=new Map();try{sessionStorage.removeItem("dealer")}catch(e){}paintPBtn();render()}
