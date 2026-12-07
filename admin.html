@@ -37,6 +37,17 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .opt input{width:auto;margin-top:3px}.opt small{display:block;color:var(--muted);font-size:12px}
 .drow{display:flex;gap:8px}.drow button{flex:1}
 .drow .pri{background:var(--navy);color:#fff;border-color:var(--navy)}
+#cd{width:min(680px,96vw)}
+.clist{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.cr{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.cr:last-child{border:0}
+.cr .fn{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.cr input{width:150px;flex:none}.cr.miss input{border-color:#b45309}
+.cr .tg{font-size:11px;font-weight:600;color:#b45309;white-space:nowrap}
+.cadd{display:flex;gap:8px;flex-wrap:wrap}.cadd input{flex:1;min-width:140px}
+.cmsg{font-size:13px;min-height:18px;color:#b91c1c}.cmsg.ok{color:#15803d}
+.note{background:var(--bg);border:1.5px solid #b45309;border-radius:10px;padding:10px;font-size:13px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.note[hidden]{display:none}
+@media(max-width:560px){.cr{flex-wrap:wrap}.cr input{width:100%}}
 @media(max-width:560px){.row{flex-wrap:wrap}.acts{width:100%;justify-content:flex-start}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -51,7 +62,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <button id="lgo" style="background:var(--navy);color:#fff;border-color:var(--navy)">Log in</button>
 </div>
 <div id="appView" hidden>
-  <header><h1>Reservations</h1><span id="who"></span><button id="xl">Export Excel</button><button id="refresh">Refresh</button><button id="logout">Log out</button></header>
+  <header><h1>Reservations</h1><span id="who"></span><button id="oc">Org Codes</button><button id="xl">Export Excel</button><button id="refresh">Refresh</button><button id="logout">Log out</button></header>
   <div class="wrap">
     <div class="bar">
       <input id="q" type="search" placeholder="Search name or fish code">
@@ -68,8 +79,18 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <select id="xlink"></select></div>
   <label class="opt"><input type="radio" name="xmode" value="filtered" checked><span>Follow the current screen filters<small id="xfdesc"></small></span></label>
   <label class="opt"><input type="radio" name="xmode" value="all"><span>All records of this link<small>Every status, ignores the search box</small></span></label>
+  <div class="note" id="xmiss" hidden><span id="xmisst"></span><button id="xfill">Fill in codes</button></div>
   <div class="err" id="xerr"></div>
   <div class="drow"><button id="xgo" class="pri">Download .xlsx</button><button id="xcancel">Cancel</button></div>
+</div></dialog>
+<dialog id="cd"><div class="dl">
+  <h3>Org Codes (โค้ดองค์กรประจำโฟลเดอร์)</h3>
+  <div style="font-size:13px;color:var(--muted)">Type the code next to each folder, then press Save. Used only in the Excel report, never shown to customers. Clear a code and save to remove it.</div>
+  <div class="cadd"><input id="cq" type="search" placeholder="Search folder or code"><label class="opt" style="padding:8px 10px"><input type="checkbox" id="cmiss"><span>Only folders without a code</span></label></div>
+  <div class="clist" id="clist"></div>
+  <div class="cadd"><input id="cnname" placeholder="Add a folder name not listed above"><input id="cncode" placeholder="Code" style="max-width:150px"><button id="cadd">Add</button></div>
+  <div class="cmsg" id="cmsg"></div>
+  <div class="drow"><button id="csave" class="pri">Save changes</button><button id="cclose">Close</button></div>
 </div></dialog>
 <script>
 const SUPABASE_URL="https://csgxbsgkonsyxeuvepke.supabase.co";
@@ -149,7 +170,17 @@ function render(){
     list.appendChild(g)})}
 
 /* ===== Export Excel ===== */
-const XCOLS=["Catalog Link","Customer Name","Fish Category","Fish Code","Status","Reserved At","Admin Note"];
+const XCOLS=["Catalog Link","Customer Name","Fish Category","Org Code","Fish Code","Status","Reserved At","Admin Note"];
+const norm=t=>String(t||"").toLowerCase().replace(/[\s_-]+/g,"");
+let CODEMAP=new Map();
+async function fetchCodes(){
+  const m=new Map();
+  for(let from=0;;from+=1000){
+    const {data,error}=await sb.from("folder_codes").select("folder_key,org_code").range(from,from+999);
+    if(error)throw error;
+    (data||[]).forEach(r=>m.set(r.folder_key,r.org_code));
+    if(!data||data.length<1000)break}
+  return m}
 const nat=(a,b)=>String(a||"").localeCompare(String(b||""),undefined,{numeric:true,sensitivity:"base"});
 const p2=n=>String(n).padStart(2,"0");
 const fmtDT=d=>{const x=new Date(d);return isNaN(x)?"":`${x.getFullYear()}-${p2(x.getMonth()+1)}-${p2(x.getDate())} ${p2(x.getHours())}:${p2(x.getMinutes())}:${p2(x.getSeconds())}`};
@@ -158,13 +189,13 @@ function sheetName(n,used){
   let b=String(n||"Sheet").replace(/[\\\/?*\[\]:]/g,"_").slice(0,31)||"Sheet",name=b,i=2;
   while(used.has(name.toLowerCase())){const suf="_"+i++;name=b.slice(0,31-suf.length)+suf}
   used.add(name.toLowerCase());return name}
-function toRow(r){return {"Catalog Link":r.catalog_key||"","Customer Name":r.reserved_by||"","Fish Category":r.folder||"","Fish Code":r.fish_code||r.code_key||"","Status":r.status||"","Reserved At":fmtDT(r.created_at),"Admin Note":r.admin_note||""}}
+function toRow(r){return {"Catalog Link":r.catalog_key||"","Customer Name":r.reserved_by||"","Fish Category":r.folder||"","Org Code":CODEMAP.get(norm(r.folder))||"","Fish Code":r.fish_code||r.code_key||"","Status":r.status||"","Reserved At":fmtDT(r.created_at),"Admin Note":r.admin_note||""}}
 function mkSheet(list){
   const ws=XLSX.utils.json_to_sheet(list.map(toRow),{header:XCOLS});
-  ws["!cols"]=[{wch:28},{wch:24},{wch:44},{wch:14},{wch:12},{wch:20},{wch:32}];
+  ws["!cols"]=[{wch:28},{wch:24},{wch:44},{wch:14},{wch:14},{wch:12},{wch:20},{wch:32}];
   if(ws["!ref"])ws["!autofilter"]={ref:ws["!ref"]};
   return ws}
-function openExport(){
+async function openExport(){
   $("#xerr").textContent="";
   const sel=$("#xlink");sel.innerHTML="";
   const all=document.createElement("option");all.value="";all.textContent="All Links (ทุกลิงก์รวมกัน)";sel.appendChild(all);
@@ -174,13 +205,16 @@ function openExport(){
   $("#xfdesc").textContent=`Status: ${st} · Search: ${q?'"'+q+'"':"—"}`;
   document.querySelector('input[name="xmode"][value="filtered"]').checked=true;
   $("#xgo").disabled=false;$("#xgo").textContent="Download .xlsx";
-  $("#xd").showModal()}
+  $("#xd").showModal();updateMissing();
+  try{CODEMAP=await fetchCodes();updateMissing()}catch(e){}}
 async function doExport(){
   if(typeof XLSX==="undefined"){$("#xerr").textContent="Excel library could not be loaded. Check your internet and reload.";return}
   const key=$("#xlink").value,mode=document.querySelector('input[name="xmode"]:checked').value;
   const q=$("#q").value.trim().toLowerCase(),fs=$("#fs").value;
   const go=$("#xgo");go.disabled=true;go.textContent="Preparing…";$("#xerr").textContent="";
   try{
+    try{CODEMAP=await fetchCodes()}
+    catch(e){$("#xerr").textContent=/folder_codes/.test(e.message||"")?"The org code table is not set up yet. Run folder-codes.sql in Supabase first.":"Could not read org codes: "+(e.message||e);go.disabled=false;go.textContent="Download .xlsx";return}
     let rows=await fetchAll();                       // ดึงสดทั้งหมด (ไม่ติดลิมิต 1000 แถว)
     rows=rows.filter(r=>(!key||r.catalog_key===key)&&(mode==="all"||match(r,q,fs)));
     if(!rows.length){$("#xerr").textContent="No rows to export with this selection.";go.disabled=false;go.textContent="Download .xlsx";return}
@@ -190,10 +224,83 @@ async function doExport(){
       XLSX.utils.book_append_sheet(wb,mkSheet(rows),sheetName("All_Summary",used));
       [...new Set(rows.map(r=>r.catalog_key))].forEach(k=>XLSX.utils.book_append_sheet(wb,mkSheet(rows.filter(r=>r.catalog_key===k)),sheetName(k,used)))
     }else XLSX.utils.book_append_sheet(wb,mkSheet(rows),sheetName(key,used));
+    const miss=new Map();
+    rows.forEach(r=>{if(!CODEMAP.has(norm(r.folder))){const f=r.folder||"(no folder)",o=miss.get(f)||{n:0,links:new Set()};o.n++;o.links.add(r.catalog_key);miss.set(f,o)}});
+    if(miss.size){
+      const ml=[...miss].sort((a,b)=>nat(a[0],b[0])).map(([f,o])=>({"Fish Category":f,"Catalog Links":[...o.links].join(", "),"Rows":o.n}));
+      const ws=XLSX.utils.json_to_sheet(ml,{header:["Fish Category","Catalog Links","Rows"]});ws["!cols"]=[{wch:50},{wch:40},{wch:8}];
+      XLSX.utils.book_append_sheet(wb,ws,sheetName("No_Org_Code",used))}
     XLSX.writeFile(wb,`Reservations_${key||"All"}_${today()}.xlsx`);
     $("#xd").close()
   }catch(e){$("#xerr").textContent="Error: "+(e.message||e);go.disabled=false;go.textContent="Download .xlsx"}}
 $("#xl").onclick=openExport;$("#xgo").onclick=doExport;$("#xcancel").onclick=()=>$("#xd").close();
+
+/* ===== Org Codes (กรอก/แก้โค้ดองค์กรในหน้านี้) ===== */
+function updateMissing(){
+  const key=$("#xlink").value,f=new Map();
+  ROWS.forEach(r=>{if((!key||r.catalog_key===key)&&r.folder&&!CODEMAP.has(norm(r.folder)))f.set(norm(r.folder),r.folder)});
+  const el=$("#xmiss");
+  if(!f.size){el.hidden=true;return}
+  el.hidden=false;$("#xmisst").textContent=`${f.size} folder(s) have no org code yet.`}
+async function fetchCodeRows(){
+  const out=[];
+  for(let from=0;;from+=1000){
+    const {data,error}=await sb.from("folder_codes").select("id,folder_name,org_code").order("folder_name").range(from,from+999);
+    if(error)throw error;
+    out.push(...(data||[]));if(!data||data.length<1000)break}
+  return out}
+let CROWS=[];
+function cmsg(t,ok){const e=$("#cmsg");e.textContent=t||"";e.className="cmsg"+(ok?" ok":"")}
+async function loadCodeList(){
+  const saved=await fetchCodeRows(),m=new Map();
+  saved.forEach(r=>m.set(norm(r.folder_name),{key:norm(r.folder_name),name:r.folder_name,code:r.org_code||"",orig:r.org_code||"",id:r.id}));
+  ROWS.forEach(r=>{if(!r.folder)return;const k=norm(r.folder);if(!m.has(k))m.set(k,{key:k,name:r.folder,code:"",orig:"",id:null})});
+  CROWS=[...m.values()].sort((a,b)=>nat(a.name,b.name));
+  CODEMAP=new Map(saved.map(r=>[norm(r.folder_name),r.org_code]));
+  drawCodes()}
+async function openCodes(){
+  cmsg("");$("#clist").textContent="Loading…";$("#cd").showModal();
+  try{await loadCodeList()}
+  catch(e){$("#clist").textContent="";cmsg(/folder_codes/.test(e.message||"")?"The org code table is not set up yet. Run folder-codes.sql in Supabase first.":"Error: "+(e.message||e))}}
+function drawCodes(){
+  const q=$("#cq").value.trim().toLowerCase(),onlyMiss=$("#cmiss").checked,list=$("#clist");list.innerHTML="";
+  const miss=CROWS.filter(r=>!r.code.trim()).length;
+  const rows=CROWS.filter(r=>(!onlyMiss||!r.code.trim())&&(!q||(r.name+" "+r.code).toLowerCase().includes(q)));
+  if(!rows.length){list.innerHTML='<div class="empty">No folders</div>'}
+  rows.forEach(r=>{
+    const d=document.createElement("div");d.className="cr"+(r.code.trim()?"":" miss");
+    const n=document.createElement("div");n.className="fn";n.textContent=r.name;
+    const i=document.createElement("input");i.value=r.code;i.placeholder="Org code";i.maxLength=60;
+    i.oninput=()=>{r.code=i.value;d.classList.toggle("miss",!r.code.trim())};
+    d.append(n,i);
+    if(!r.code.trim()){const t=document.createElement("span");t.className="tg";t.textContent="no code";d.appendChild(t)}
+    list.appendChild(d)});
+  cmsg(`${CROWS.length} folders · ${miss} without a code`)}
+$("#cadd").onclick=()=>{
+  const name=$("#cnname").value.trim(),code=$("#cncode").value.trim();
+  if(!name){cmsg("Please type a folder name.");return}
+  const k=norm(name),ex=CROWS.find(r=>r.key===k);
+  if(ex){if(code)ex.code=code}else CROWS.push({key:k,name,code,orig:"",id:null});
+  CROWS.sort((a,b)=>nat(a.name,b.name));$("#cnname").value="";$("#cncode").value="";drawCodes()};
+$("#csave").onclick=async()=>{
+  const changed=CROWS.filter(r=>r.code.trim()!==r.orig);
+  if(!changed.length){cmsg("No changes to save.");return}
+  const b=$("#csave");b.disabled=true;b.textContent="Saving…";let ok=0,fail=null;
+  for(const r of changed){
+    const code=r.code.trim();let error=null;
+    if(r.id){error=(code?await sb.from("folder_codes").update({org_code:code}).eq("id",r.id):await sb.from("folder_codes").delete().eq("id",r.id)).error}
+    else if(code){error=(await sb.from("folder_codes").insert({folder_name:r.name,org_code:code})).error}
+    else continue;
+    if(error){fail=`${r.name}: ${error.message}`;break}
+    ok++}
+  b.disabled=false;b.textContent="Save changes";
+  try{await loadCodeList()}catch(e){}
+  if(fail)cmsg("Stopped at "+fail+` (${ok} saved)`);else cmsg(`Saved ${ok} change(s) ✓`,true);
+  updateMissing()};
+$("#oc").onclick=openCodes;$("#cclose").onclick=()=>$("#cd").close();
+$("#xfill").onclick=()=>{$("#xd").close();openCodes()};
+$("#xlink").addEventListener("change",updateMissing);
+$("#cq").addEventListener("input",drawCodes);$("#cmiss").addEventListener("change",drawCodes);
 ["q","fc","fs"].forEach(id=>$("#"+id).addEventListener(id==="q"?"input":"change",render));
 enter();
 </script>
