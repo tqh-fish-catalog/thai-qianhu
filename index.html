@@ -127,9 +127,10 @@ header{position:relative}
 </head>
 <body>
 <header>
+  <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:var(--muted)">THAI QIAN HU</div>
   <button id="pbtn" aria-label="Partner price">🔑 Partner Price</button>
   <h1>Ornamental Fish Export Catalog</h1>
-  <p>Tap a photo or video to open it. Press Select on the fish you like, then copy your order list and send it to us.</p>
+  <p>Open a photo or video, select your fish, then review your list to reserve or copy it.</p>
 </header>
 <div class="wrap">
 <aside id="aside" style="visibility:hidden">
@@ -163,7 +164,7 @@ header{position:relative}
 /* ================= SETTINGS (ไม่ต้องแก้ก็ใช้ได้) =================
    เว็บจะอ่านโฟลเดอร์ทั้งหมดใน Repo อัตโนมัติ: 1 โฟลเดอร์ = 1 หมวด
    ชื่อหมวด = ชื่อโฟลเดอร์ รูป = ทุกไฟล์รูปในโฟลเดอร์นั้น                    */
-const GITHUB_REPO = "";   // เว้นว่างได้ถ้าใช้ที่อยู่ xxx.github.io/repo ; ถ้าใช้โดเมนของตัวเอง ใส่เช่น "myname/fish-catalog"
+const GITHUB_REPO = "tqh-fish-catalog/thai-qianhu";   // เว้นว่างได้ถ้าใช้ที่อยู่ xxx.github.io/repo ; ถ้าใช้โดเมนของตัวเอง ใส่เช่น "myname/fish-catalog"
 const OVERRIDES = {       // (ไม่บังคับ) ตั้งชื่อสวยหรือสีเฉพาะบางโฟลเดอร์
   // "M01": { title:"Betta Black Star", color:"#2563eb" },
 };
@@ -250,7 +251,7 @@ function buildCatalog(tree){
 
 /* ---------- แสดงผล ---------- */
 const showBadge=l=>l.title!==l.folder;
-const src=(l,it)=>encodeURI(`${l.folder}/${it.file}`);
+const src=(l,it)=>[l.folder,it.file].map(encodeURIComponent).join("/");
 const lotBy=f=>CATALOG.find(l=>l.folder===f);
 const selCats=new Set();let query="";
 const dark=h=>{if(!/^#[0-9a-f]{6}$/i.test(h))return h;const n=parseInt(h.slice(1),16);return `rgb(${Math.round((n>>16&255)*.68)},${Math.round((n>>8&255)*.68)},${Math.round((n&255)*.68)})`};
@@ -262,7 +263,7 @@ function render(){
     r.style.cssText=`--c:${l.color};--d:${dark(l.color)}`;
     const cb=document.createElement("input");cb.type="checkbox";cb.checked=on;
     const b=document.createElement("b");b.textContent=l.title;const sm=document.createElement("small");sm.textContent=l.items.length;
-    cb.onchange=()=>{on?selCats.delete(l.folder):selCats.add(l.folder);setUrl();render()};
+    cb.onchange=()=>{if(!on)track("filter_category",{category:l.title});on?selCats.delete(l.folder):selCats.add(l.folder);setUrl();render()};
     r.append(cb,b,sm);rows.appendChild(r)});
   const lots=CATALOG.filter(l=>!selCats.size||selCats.has(l.folder));
   const q=query.toLowerCase();
@@ -296,24 +297,25 @@ function card(l,it){
   const ph=document.createElement("div");ph.className="ph";
   if(it.video){
     const v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="none";v.dataset.src=src(l,it)+"#t=0.1";
-    v.onerror=()=>{ph.innerHTML=`<div class="err">Video ${code(n)} unavailable</div>`;ph.style.cursor="default";ph.onclick=null};
+    v.onerror=()=>{ph.textContent="Video "+code(n)+" unavailable";ph.style.cursor="default";ph.onclick=null};
     const tag=document.createElement("span");tag.className="play";tag.textContent="▶ Video";
     ph.append(v,tag);vidObs.observe(v);
   }else{
     const img=new Image();img.loading="lazy";img.alt=`${l.title} ${code(n)}`;img.src=src(l,it);
-    img.onerror=()=>{ph.innerHTML=`<div class="err">Photo ${code(n)} unavailable</div>`;ph.style.cursor="default";ph.onclick=null};
+    img.onerror=()=>{ph.textContent="Photo "+code(n)+" unavailable";ph.style.cursor="default";ph.onclick=null};
     ph.appendChild(img);
   }
   ph.onclick=()=>openLb(l,it);
   const sold=isSold(l,it);
   if(sold){c.classList.add("sold");const t=document.createElement("div");t.className="soldtag";t.innerHTML="<span>SOLD OUT</span>";if(MINE.has(norm(n))&&TAKEN.has(norm(n))){t.firstChild.textContent="RESERVED";t.firstChild.style.background="#b45309"}ph.appendChild(t)}
   const m=document.createElement("div");m.className="meta";
-  m.innerHTML=`<span class="code">${code(n)}</span>`;
+  const label=document.createElement("span");label.className="code";label.textContent=code(n);m.append(label);
   const b=document.createElement("button");b.className="btn";b.textContent=isSel(l.folder,n)?"Selected ✓":"Select";
   b.setAttribute("aria-pressed",isSel(l.folder,n));
   if(sold){b.textContent=MINE.has(norm(n))&&TAKEN.has(norm(n))?"Reserved":"Sold out";b.disabled=true}
-  b.onclick=()=>{toggle(l.folder,n);const on=isSel(l.folder,n);c.classList.toggle("sel",on);b.textContent=on?"Selected ✓":"Select";b.setAttribute("aria-pressed",on)};
+  b.onclick=()=>{if(!isSel(l.folder,n))track("select_fish",{fish_id:n});toggle(l.folder,n);const on=isSel(l.folder,n);c.classList.toggle("sel",on);b.textContent=on?"Selected ✓":"Select";b.setAttribute("aria-pressed",on)};
   m.appendChild(b);c.append(ph,m);
+  if(it.detail){const d=document.createElement("div");d.style.cssText="padding:0 10px 10px;overflow-wrap:anywhere;font-size:13px";d.textContent=it.detail;c.append(d)}
   if(DEALER&&PRICES)c.appendChild(priceRow(l,it));
   return c}
 function toggle(f,n){
@@ -331,13 +333,13 @@ function clearAll(){const keys=[];sel.forEach((v,f)=>v.forEach(n=>keys.push([f,n
 
 /* Lightbox */
 let lbCur=null;
-function openLb(l,it){lbCur={l,n:it.n,sold:isSold(l,it)};
+function openLb(l,it){track("view_fish",{fish_id:it.n});lbCur={l,n:it.n,sold:isSold(l,it)};
   const im=$("#lbImg"),vd=$("#lbVid");
   if(it.video){im.hidden=true;vd.hidden=false;vd.src=src(l,it);vd.play().catch(()=>{})}
   else{vd.hidden=true;im.hidden=false;im.src=src(l,it)}
   $("#lbCap").textContent=`${l.title} ${code(it.n)}`+priceTxt(l,it);syncLb();$("#lb").showModal()}
 function syncLb(){const {l,n}=lbCur;const b=$("#lbSel");const so=lbCur.sold;b.disabled=so;b.textContent=so?"Sold out":isSel(l.folder,n)?"Selected ✓":"Select";b.style.setProperty("--c",l.color)}
-$("#lbSel").onclick=()=>{if(lbCur.sold)return;toggle(lbCur.l.folder,lbCur.n);syncLb();
+$("#lbSel").onclick=()=>{if(lbCur.sold)return;if(!isSel(lbCur.l.folder,lbCur.n))track("select_fish",{fish_id:lbCur.n});toggle(lbCur.l.folder,lbCur.n);syncLb();
   const c=document.querySelector(`.card[data-f="${CSS.escape(lbCur.l.folder)}"][data-n="${CSS.escape(String(lbCur.n))}"]`);
   if(c){const on=isSel(lbCur.l.folder,lbCur.n);c.classList.toggle("sel",on);c.querySelector(".btn").textContent=on?"Selected ✓":"Select"}};
 $("#lbClose").onclick=()=>$("#lb").close();
@@ -441,6 +443,7 @@ function renderRes(){
     if(r.conflicts.length){const q=document.createElement("div");q.className="rmsg";q.style.marginTop="12px";q.textContent="Already taken by someone else: "+r.conflicts.join(", ");body.appendChild(q)}}
 }
 async function doReserve(){
+  if(offerMode)return;
   const next=$("#rnext");next.disabled=true;next.textContent="Reserving…";
   const payload=rItems.map(({l,it})=>({code:String(it.n),folder:l.folder,file:it.file}));
   const base=location.origin+location.pathname.replace(/[^/]*$/,"");
@@ -450,6 +453,7 @@ async function doReserve(){
     rResult={error:/too_many_reservations/.test((error&&error.message)||"")?"Too many reservations from this device or network today. Please contact us.":"Could not reserve right now. Please try again."};
   }else{
     rResult={reserved:data.reserved||[],conflicts:data.conflicts||[]};
+    if(rResult.reserved.length)track("reservation_success",{fish_count:rResult.reserved.length});
     rResult.reserved.forEach(c=>{TAKEN.add(norm(c));MINE.add(norm(c))});rResult.conflicts.forEach(c=>TAKEN.add(norm(c)));
     try{localStorage.setItem("mine_"+CK,JSON.stringify([...MINE]))}catch(e){}
     rItems.forEach(({l,it})=>{const c=String(it.n);if(isSel(l.folder,it.n)&&(rResult.reserved.includes(c)||rResult.conflicts.includes(c)))toggle(l.folder,it.n)});
@@ -473,16 +477,40 @@ $("#rcancel").onclick=()=>$("#rd").close();
    เพิ่ม/ลดรหัสและแก้ราคา: ที่ Supabase > Table Editor (ไม่ต้องแก้ไฟล์นี้)    */
 const SUPABASE_URL="https://csgxbsgkonsyxeuvepke.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_vZwldQh6Bj2SRcQWGseUuQ_SYO_LxGe";
-const FALLBACK_CATALOG_KEY="local-test";
-/* catalog_key: ?client=xxx  >  ส่วนท้าย URL (เช่น /thai-qianhu-WCB/ -> thai-qianhu-wcb)  >  local-test */
-function catalogKey(){
-  const q=new URLSearchParams(location.search).get("client");
-  if(q&&q.trim())return q.trim().toLowerCase();
-  if(location.hostname.endsWith(".github.io")){
-    const seg=location.pathname.split("/").filter(Boolean)[0];
-    if(seg&&!/\.html?$/i.test(seg)){try{return decodeURIComponent(seg).toLowerCase()}catch(e){return seg.toLowerCase()}}}
-  return FALLBACK_CATALOG_KEY}
-const CK=catalogKey();
+// Fixed catalog identity for shared stock.
+const params=new URLSearchParams(location.search),preview=params.has("preview"),offerMode=preview||params.has("offer");
+function track(event,fields={}){
+ if(!offerMode&&window.gtag)window.gtag("event",event,fields);
+}
+if(!offerMode&&location.hostname==="tqh-fish-catalog.github.io"&&location.pathname.startsWith("/thai-qianhu/")){
+ const id="G-7VPSNTSC44",s=document.createElement("script");
+ window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};
+ gtag("js",new Date());gtag("config",id,{page_location:location.origin+location.pathname});
+ s.async=true;s.src="https://www.googletagmanager.com/gtag/js?id="+id;document.head.append(s)
+}
+async function showOffer(){
+ $("#pbtn").style.display="none";$("#mres").style.display="none";
+ $("header h1").textContent="Individual fish offer";
+ $("header p").textContent="";
+ $("#main").textContent="Checking offer…";
+ try{
+   if(!preview||parent===window||params.has("offer"))throw Error();
+   const key=params.get("preview");if(!/^draft-[0-9a-f-]{36}$/.test(key))throw Error();
+   const draft=JSON.parse(sessionStorage.getItem(key));sessionStorage.removeItem(key);
+   const groups=new Map(),fish=Object.create(null);
+   for(const x of draft.items){
+     if(!groups.has(x.folder))groups.set(x.folder,{title:x.folder,folder:x.folder,color:PALETTE[groups.size%PALETTE.length],items:[]});
+     groups.get(x.folder).items.push({n:x.id,file:x.file,video:VID.test(x.file),detail:x.variety+" · "+x.size+" cm"});
+     fish[x.id]={price:x.price}
+   }
+   DEALER="Preview";loadPriceMaps({currency:draft.currency,fish});CATALOG=[...groups.values()];
+   $("header h1").textContent="Offer for "+draft.customer;
+   $("header p").textContent="PREVIEW ONLY · "+draft.currency+" · Stock is not verified live. Reservations disabled.";
+   render()
+ }catch{$("#main").textContent="Offer unavailable. Please contact your sales representative."}
+}
+
+const CK="thai-qianhu";
 let sb=null;try{if(window.supabase)sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}})}catch(e){}
 let DEALER=null,PRICES=null,PF=new Map(),PD=new Map();
 function loadPriceMaps(j){
@@ -492,9 +520,9 @@ function loadPriceMaps(j){
 function priceFor(l,it){const k=norm(it.n);return PF.get(norm(l.folder)+"/"+k)||PF.get(k)||PD.get(norm(l.folder))||null}
 function fmtPrice(e){const p=e&&Number(e.price);return p>0?((PRICES.currency?PRICES.currency+" ":"")+p.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})):"—"}
 function fmtPack(e){const k=e&&Number(e.pack);return k>0?String(k):"—"}
-function priceTxt(l,it){if(!DEALER||!PRICES)return"";const e=priceFor(l,it);return` · ${fmtPrice(e)} · Pack ${fmtPack(e)}`}
+function priceTxt(l,it){if(!DEALER||!PRICES)return"";const e=priceFor(l,it);if(offerMode)return " · "+it.detail+" · "+fmtPrice(e);return` · ${fmtPrice(e)} · Pack ${fmtPack(e)}`}
 function priceRow(l,it){const e=priceFor(l,it),d=document.createElement("div");d.className="pr";
-  d.innerHTML=`<span>Price <b></b></span><span>Pack <b></b></span>`;const b=d.querySelectorAll("b");b[0].textContent=fmtPrice(e);b[1].textContent=fmtPack(e);return d}
+  d.innerHTML=`<span>Price <b></b></span><span>Pack <b></b></span>`;const b=d.querySelectorAll("b");b[0].textContent=fmtPrice(e);b[1].textContent=fmtPack(e);if(offerMode)b[1].parentElement.remove();return d}
 function paintPBtn(){const b=$("#pbtn");if(DEALER){b.classList.add("on");b.textContent=`Dealer: ${DEALER} (Hide Price)`}else{b.classList.remove("on");b.textContent="🔑 Partner Price"}}
 async function unlock(codeIn,silent){
   const c=String(codeIn||"").trim().toUpperCase();
@@ -523,6 +551,7 @@ function showTemplateBtn(){
 (async()=>{
   const main=$("#main"),repo=detectRepo();
   const fail=t=>{main.innerHTML=`<p class="msg">${t}</p>`};
+  if(offerMode)return showOffer();
   if(!repo)return fail("Catalog can’t load here. Open it from your GitHub Pages address (username.github.io/repo), or set GITHUB_REPO in index.html.");
   try{await loadSold();await loadTaken();CATALOG=buildCatalog(await fetchTree(repo));finalizeSold()}
   catch(e){return fail(e.message==="RATE"?"GitHub is limiting requests right now. Please try again in a few minutes.":"Couldn’t read the catalog from GitHub. Check that the repository is public.")}
